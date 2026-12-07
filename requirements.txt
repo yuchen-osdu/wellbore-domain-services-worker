@@ -35,14 +35,14 @@ numpy==2.4.6
     # via
     #   osdu-wbddms-worker
     #   pandas
-opentelemetry-api==1.45.1
+opentelemetry-api==1.45.2
     # via
     #   opentelemetry-sdk
     #   opentelemetry-semantic-conventions
     #   osdu-wbddms-worker
-opentelemetry-sdk==1.45.1
+opentelemetry-sdk==1.45.2
     # via osdu-wbddms-worker
-opentelemetry-semantic-conventions==0.66b1
+opentelemetry-semantic-conventions==0.66b2
     # via
     #   opentelemetry-sdk
     #   osdu-wbddms-worker
@@ -52,11 +52,11 @@ pandas==2.3.3
     # via osdu-wbddms-worker
 pyarrow==24.0.0
     # via osdu-wbddms-worker
-pydantic==2.13.4
+pydantic==2.14.4
     # via
     #   fastapi
     #   osdu-wbddms-worker
-pydantic-core==2.46.4
+pydantic-core==2.50.5
     # via pydantic
 python-dateutil==2.9.0.post0
     # via pandas
@@ -70,7 +70,7 @@ starlette==1.2.1
     # via
     #   fastapi
     #   osdu-wbddms-worker
-typing-extensions==4.15.0
+typing-extensions==4.16.0
     # via
     #   anyio
     #   fastapi
@@ -81,7 +81,7 @@ typing-extensions==4.15.0
     #   pydantic-core
     #   starlette
     #   typing-inspection
-typing-inspection==0.4.2
+typing-inspection==0.4.5
     # via
     #   fastapi
     #   pydantic

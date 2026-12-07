@@ -29,12 +29,12 @@ dependencies = [
     "urllib3>=2.7.0",
     "httpcore",
     "uvicorn",
-    "opentelemetry-api==1.45.1",
-    "opentelemetry-sdk==1.45.1",
-    "opentelemetry-semantic-conventions==0.66b1",
+    "opentelemetry-api==1.45.2",
+    "opentelemetry-sdk==1.45.2",
+    "opentelemetry-semantic-conventions==0.66b2",
     "requests>=2.32.3",
     "osdu-core-lib-python==0.29.0",
-    "pydantic>=2.11.3",
+    "pydantic>=2.14.2",
 ]
 
 [project.urls]
