@@ -3,6 +3,23 @@
 Open Subsurface Data Universe (OSDU) Wellbore-DDMS Worker is a python backend service used internally by the [OSDU Wellbore DDMS](https://community.opengroup.org/osdu/platform/domain-data-mgmt-services/wellbore/wellbore-domain-services).
 It is a single, containerized service written in Python that provides an internal API for accessing wellbore bulk data.
 
+## JSON curve values
+
+JSON ingestion converts date-like curves to datetime only when their values are
+unambiguous. Date-like curves are those pandas recognizes by name: `date`,
+`datetime`, `modified`, names starting with `timestamp` or ending with `_at` or
+`_time` (case-insensitive). Such a curve becomes `datetime64[ns]`, keeping any
+time zone, when all non-null values are ISO 8601 strings, or epoch numbers or
+integer strings greater than 31536000 (unit inferred as s, ms, us or ns).
+Other values are kept as supplied strings; for example, `"06/11/2023"` is not
+guessed as either June 11 or November 6. The conversion is the same with
+pandas 2 and pandas 3. Parquet ingestion preserves explicitly typed columns.
+
+A reference curve must be numeric or datetime; otherwise the write is rejected
+with 422. In `completion=update` sessions, a curve already stored as datetime
+must be sent as ISO 8601 or epoch values: a curve kept as strings is rejected
+with 422 as a heterogeneous data type.
+
 # Install & run
 
 Dependencies are managed with [uv](https://docs.astral.sh/uv/). `uv.lock`
