@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import datetime
 import uuid
 
 import pytest
@@ -409,11 +410,18 @@ def test_read_json_with_float_having_zero_decimal(test_client):
             "float-B": "float64",
             "bool-D": "bool",
             "date": "datetime64[ns]",
-            "modified": "datetime64[ns, pytz.FixedOffset(120)]",
-            "string-G": "object",
-        }
+            # "object" with pandas 2, "str" with pandas 3
+            "string-G": str(pd.Series(["x"]).dtype),
+        },
+        dtype=object,
     )
     # sort to get same order that _result_df dataframe.
     expected_dtypes.sort_index(inplace=True)
 
-    pd.testing.assert_series_equal(_result_df.dtypes, expected_dtypes)
+    pd.testing.assert_series_equal(_result_df.dtypes.drop("modified"), expected_dtypes)
+    assert _result_df["date"].tolist() == [pd.Timestamp("2022-01-01"), pd.Timestamp("2022-01-01T00:00:04.242")]
+    # the time zone label differs between pandas versions, so check the offset and instants
+    modified = _result_df["modified"]
+    assert isinstance(modified.dtype, pd.DatetimeTZDtype) and modified.dtype.unit == "ns"
+    assert modified.dt.tz.utcoffset(None) == datetime.timedelta(hours=2)
+    assert modified.tolist() == [pd.Timestamp("2022-01-01T08:08:08+02:00"), pd.Timestamp("2022-02-02T08:18:18+02:00")]

@@ -23,7 +23,7 @@ variables:
   STORAGE_ACCOUNT_NAME: $STORAGE_ACCOUNT_NAME
   AZURE_SKIP_TEST: "true"
 
-  PYTHON_IMAGE: "python:3.13-slim"
+  PYTHON_IMAGE: "python:3.15-bookworm"
 
 include:
   - project: "osdu/platform/ci-cd-pipelines"
@@ -81,7 +81,7 @@ linters-check:
 
 verify-uv-lock-and-requirements:
   # Use a full image (not -slim) because this job needs `git` for the drift check.
-  image: python:3.13-bookworm
+  image: python:3.15-bookworm
   tags: ["osdu-small"]
   stage: linting
   script:
@@ -149,6 +149,24 @@ deploylib:
     - if: "$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH"
       when: on_success
 
+deploylib-snapshot:
+  extends: deploylib
+  allow_failure: false
+  script:
+    - python3 -m pip install "uv==0.11.19"
+    - SNAPSHOT_BASE_VERSION=$(uv version --bump patch --dry-run --short --frozen)
+    - uv version --frozen "${SNAPSHOT_BASE_VERSION}.dev${CI_PIPELINE_IID}+${CI_COMMIT_SHORT_SHA}"
+    - uv version --short > snapshot-version.txt
+    - !reference [deploylib, script]
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^trusted-/ && $CI_COMMIT_BRANCH != $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE != "merge_request_event"'
+      when: on_success
+  artifacts:
+    paths:
+      - dist/
+      - snapshot-version.txt
+    expire_in: 1 week
+
 trigger-trusted-tests:
   image: $CI_REGISTRY/osdu/platform/trusted-mr-container
   before_script:
@@ -161,4 +179,3 @@ trusted-merge-branch-verification:
 
 gc-helm-charts-gitlab:
   allow_failure: true
-

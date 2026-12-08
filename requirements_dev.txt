@@ -32,7 +32,7 @@ colorama==0.4.6 ; sys_platform == 'win32'
     # via
     #   click
     #   pytest
-coverage==7.14.1
+coverage==7.17.1
     # via pytest-cov
 cryptography==49.0.0
     # via osdu-wbddms-worker
@@ -67,6 +67,8 @@ iniconfig==2.3.0
     # via pytest
 librt==0.11.0 ; platform_python_implementation != 'PyPy'
     # via mypy
+msgpack==1.2.4
+    # via osdu-wbddms-worker
 mypy==2.1.0
     # via osdu-wbddms-worker
 mypy-extensions==1.1.0
@@ -75,7 +77,7 @@ natsort==8.4.0
     # via osdu-wbddms-worker
 nodeenv==1.10.0
     # via pre-commit
-numpy==2.4.6
+numpy==2.5.4
     # via
     #   osdu-wbddms-worker
     #   pandas
@@ -94,7 +96,7 @@ osdu-core-lib-python==0.29.0
     # via osdu-wbddms-worker
 packaging==26.2
     # via pytest
-pandas==2.3.3
+pandas==3.1.0
     # via osdu-wbddms-worker
 pathspec==1.1.1
     # via mypy
@@ -108,15 +110,15 @@ pluggy==1.6.0
     #   pytest-cov
 pre-commit==4.6.0
     # via osdu-wbddms-worker
-pyarrow==24.0.0
+pyarrow==26.0.1
     # via osdu-wbddms-worker
 pycparser==3.0 ; implementation_name != 'PyPy' and platform_python_implementation != 'PyPy'
     # via cffi
-pydantic==2.14.4
+pydantic==2.14.2
     # via
     #   fastapi
     #   osdu-wbddms-worker
-pydantic-core==2.50.5
+pydantic-core==2.50.2
     # via pydantic
 pygments==2.20.0
     # via pytest
@@ -136,8 +138,6 @@ python-dateutil==2.9.0.post0
     # via pandas
 python-discovery==1.4.0
     # via virtualenv
-pytz==2026.2
-    # via pandas
 pyyaml==6.0.3
     # via pre-commit
 requests==2.34.2
@@ -169,13 +169,13 @@ typing-extensions==4.16.0
     #   pytest-asyncio
     #   starlette
     #   typing-inspection
-typing-inspection==0.4.5
+typing-inspection==0.4.4
     # via
     #   fastapi
     #   pydantic
-tzdata==2026.2
+tzdata==2026.2 ; sys_platform == 'emscripten' or sys_platform == 'win32'
     # via pandas
-urllib3==2.7.0
+urllib3==2.8.0
     # via
     #   osdu-wbddms-worker
     #   requests
