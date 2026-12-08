@@ -359,7 +359,8 @@ def test_load_df():
                     monotonicity="increasing",
                     hasDuplicate=False,
                     hasNan=False,
-                    dataType="object",
+                    # "object" with pandas 2, "str" with pandas 3
+                    dataType=str(pd.Index(["a"]).dtype),
                 ),
             ),
         ),

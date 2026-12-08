@@ -14,7 +14,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-FROM python:3.13-slim-bullseye
+FROM python:3.15-slim-bookworm
 
 COPY pyproject.toml ./
 COPY README.md ./
@@ -22,7 +22,9 @@ COPY LICENSE ./
 COPY ./src/wdmsworker ./src/wdmsworker
 
 ENV PIP_EXTRA_INDEX_URL="https://community.opengroup.org/api/v4/projects/465/packages/pypi/simple https://community.opengroup.org/api/v4/projects/224/packages/pypi/simple"
-RUN pip install -v ."[gc]"
+RUN pip install -v ."[gc]" \
+    && python -m pip uninstall -y pip \
+    && rm -rf /root/.cache/pip /usr/local/lib/python*/ensurepip
 RUN rm -rf ./src/wdmsworker
 
 EXPOSE 8080
