@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 import io
+import json
 from functools import reduce
 from datetime import datetime
 
@@ -80,6 +81,64 @@ def test_dump_json_preserves_float_precision(value):
 def test_dump_invalid():
     with pytest.raises(ValueError):
         dump_df(generate_df([0], [0]), "invalid_mime")
+
+
+@pytest.mark.parametrize("column", ["Date", "measurement_time", "timestamp"])
+@pytest.mark.parametrize("as_bytes", [False, True])
+def test_load_json_preserves_date_curve_strings(column, as_bytes):
+    values = ["18/3/2022", "06/11/2023", "2023-11-06T12:34:56Z", None]
+    payload = json.dumps(
+        {"columns": ["MD", column], "index": [10, 11, 12, 13], "data": [[i, value] for i, value in enumerate(values)]}
+    )
+    content = payload.encode() if as_bytes else payload
+
+    frame = load_df(content, MimeTypes.JSON)
+    # Exercise the persisted Parquet representation as well as JSON output.
+    persisted = load_df(dump_df(frame, MimeTypes.PARQUET), MimeTypes.PARQUET)
+    result = json.loads(dump_df(persisted, MimeTypes.JSON))
+
+    assert result["index"] == [10, 11, 12, 13]
+    assert [row[1] for row in result["data"]] == values
+    assert [row[0] for row in result["data"]] == list(range(4))
+
+
+def _single_column_json(column, values) -> str:
+    return json.dumps({"columns": [column], "index": list(range(len(values))), "data": [[v] for v in values]})
+
+
+@pytest.mark.parametrize(
+    "column, values, expected",
+    [
+        ("timestamp", ["2023-11-06T12:34:56Z", None], [pd.Timestamp("2023-11-06T12:34:56Z"), pd.NaT]),
+        ("modified", ["2022-01-01T08:08:08 +02:00"], [pd.Timestamp("2022-01-01T08:08:08+02:00")]),
+        ("Date", ["2023-11-06"], [pd.Timestamp("2023-11-06")]),
+        ("created_at", [1640995200000], [pd.Timestamp("2022-01-01")]),
+        ("date", ["1640995204"], [pd.Timestamp("2022-01-01T00:00:04")]),
+    ],
+    ids=["iso-utc-with-null", "iso-offset", "iso-date", "epoch-ms", "epoch-s-string"],
+)
+def test_load_json_converts_unambiguous_date_curves(column, values, expected):
+    frame = load_df(_single_column_json(column, values), MimeTypes.JSON)
+
+    pd.testing.assert_series_equal(frame[column], pd.Series(expected, name=column).dt.as_unit("ns"))
+
+
+@pytest.mark.parametrize(
+    "column, values",
+    [
+        ("Date", ["18/3/2022", "06/11/2023"]),
+        ("timestamp", ["2023-11-06T12:34:56+01:00", "2023-11-06T12:34:56+02:00"]),
+        ("date", ["20231106", "20231107"]),
+        ("end_time", [1, 2]),
+        ("measured_at", ["3000-01-01"]),
+        ("MD", ["2023-11-06"]),
+    ],
+    ids=["ambiguous-day-month", "mixed-offsets", "below-epoch-bound", "small-int", "out-of-bounds", "not-date-label"],
+)
+def test_load_json_keeps_ambiguous_date_curves(column, values):
+    frame = load_df(_single_column_json(column, values), MimeTypes.JSON)
+
+    assert frame[column].tolist() == values
 
 
 @pytest.mark.parametrize(

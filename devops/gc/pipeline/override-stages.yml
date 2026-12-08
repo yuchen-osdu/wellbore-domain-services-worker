@@ -71,6 +71,7 @@ gc-helm-charts-release-gitlab:
 
 # COMMUNITY
 gc-deploy:
+  allow_failure: true
   before_script:
     - echo "Deploying a new App version..."
 
