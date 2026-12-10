@@ -77,7 +77,12 @@ linters-check:
     - !reference [.default, script]
     - ruff check ./src
     - ruff format --check .
-    - mypy ./src
+    # Write a GitLab Code Quality report, and print readable diagnostics + fail the job if there are any.
+    - ty check src --output-format gitlab > gl-code-quality-ty.json || { ty check src --output-format concise; exit 1; }
+  artifacts:
+    when: always
+    reports:
+      codequality: gl-code-quality-ty.json
 
 verify-uv-lock-and-requirements:
   # Use a full image (not -slim) because this job needs `git` for the drift check.

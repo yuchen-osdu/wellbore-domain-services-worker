@@ -97,7 +97,7 @@ def create_azure_logger(*, service_name, az_ai_instrumentation_str, az_logger_le
 
     az_handler = LoggingHandler()
     if az_logger_level:
-        az_handler.setLevel(logging.getLevelName(az_logger_level))
+        az_handler.setLevel(az_logger_level)
 
     # stdout handler for direct logging output to stdout.
     stdout_handler = logging.StreamHandler(sys.stdout)

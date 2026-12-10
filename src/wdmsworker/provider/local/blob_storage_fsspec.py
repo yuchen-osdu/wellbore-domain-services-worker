@@ -25,6 +25,7 @@ from osdu.core.api.storage.blob import Blob
 from osdu.core.api.storage.blob_storage_base import BlobStorageBase
 from osdu.core.api.storage.exceptions import (
     with_blobstorage_exception,
+    BlobStorageException,
     ResourceNotFoundException,
     AuthenticationException,
     ResourceExistsException,
@@ -36,7 +37,7 @@ class BlobStorageFsspec(BlobStorageBase):
     BlobStorageBase over ffspec abstraction for local usage only
     """
 
-    ExceptionMapping = {
+    ExceptionMapping: dict[type[Exception], type[BlobStorageException]] = {
         FileNotFoundError: ResourceNotFoundException,
         FileExistsError: ResourceExistsException,
         PermissionError: AuthenticationException,
@@ -76,10 +77,6 @@ class BlobStorageFsspec(BlobStorageBase):
             name=object_name,
             bucket="",
             metadata={},
-            acl=None,
-            content_type=None,
-            time_created=None,
-            time_updated=None,
             size=0,
             etag=object_name,
         )
@@ -149,10 +146,6 @@ class BlobStorageFsspec(BlobStorageBase):
             name=object_name,
             bucket="",
             metadata={},
-            acl=None,
-            content_type=None,
-            time_created=None,
-            time_updated=None,
             size=0,
             etag=object_name,
         )

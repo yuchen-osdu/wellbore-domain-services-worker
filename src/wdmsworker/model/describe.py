@@ -26,7 +26,7 @@ class Monotonicity(str, Enum):
     Decreasing = "decreasing"
 
     @classmethod
-    def from_series(cls, series: pd.Series):
+    def from_series(cls, series: pd.Series | pd.Index):
         if series.is_monotonic_increasing:
             return Monotonicity.Increasing
         if series.is_monotonic_decreasing:

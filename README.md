@@ -78,7 +78,7 @@ Run service locally with auto reload:
 
 # Test & contribute
 
-Install dependencies (dev tooling: `pytest`, `ruff`, `mypy`, ...):
+Install dependencies (dev tooling: `pytest`, `ruff`, `ty`, ...):
 > uv sync --extra dev
 
 Update dependencies after editing `pyproject.toml`:
@@ -163,11 +163,11 @@ Lint the code (and auto-fix where possible):
 
 ### Static type checking
 
-see [mypy](https://mypy.readthedocs.io/en/stable/) documentation for more details. To check static typing, run command:
-> mypy ./src
+see [ty](https://docs.astral.sh/ty/) documentation for more details. To check static typing, run command:
+> ty check src
 
-_Note: [ignore_missing_imports](https://mypy.readthedocs.io/en/stable/config_file.html#confval-ignore_missing_imports)
-mypy configuration parameter is set to `True`._
+_Note: ty is configured in `[tool.ty]` in `pyproject.toml`. Imports from the optional cloud provider SDKs
+(`az`, `gc`, `baremetal` extras) are allowed to be unresolved, since they are not part of the `dev` environment._
 
 ### Automate above tools with Git pre-commit hook
 This setup needs to be done once.

@@ -20,7 +20,10 @@ from starlette.status import HTTP_500_INTERNAL_SERVER_ERROR
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from opentelemetry import trace
-from opentelemetry.semconv.trace import SpanAttributes
+
+# Keep the legacy HTTP attribute keys (http.method, http.url, http.status_code) that existing traces use.
+from opentelemetry.semconv._incubating.attributes.http_attributes import HTTP_METHOD, HTTP_STATUS_CODE, HTTP_URL
+from opentelemetry.semconv.attributes.http_attributes import HTTP_ROUTE
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from opentelemetry.trace import Status, StatusCode, SpanKind
 
@@ -71,19 +74,19 @@ def _add_request_attributes_to_span(request, response, span):
     if app_id_header := request.headers.get(constants.APP_ID_HEADER_NAME):
         span.set_attribute(constants.APP_ID_HEADER_NAME, app_id_header)
 
-    span.set_attribute(SpanAttributes.HTTP_METHOD, request.method)
-    span.set_attribute(SpanAttributes.HTTP_ROUTE, request.url.path)
-    span.set_attribute(SpanAttributes.HTTP_URL, str(request.url))
+    span.set_attribute(HTTP_METHOD, request.method)
+    span.set_attribute(HTTP_ROUTE, request.url.path)
+    span.set_attribute(HTTP_URL, str(request.url))
 
     response_status = response.status_code if response else HTTP_500_INTERNAL_SERVER_ERROR
-    span.set_attribute(SpanAttributes.HTTP_STATUS_CODE, response_status)
+    span.set_attribute(HTTP_STATUS_CODE, response_status)
 
     if response_content_length := response.headers.get("Content-Length", None) if response else None:
         span.set_attribute("response.header Content-length", response_content_length)
 
     # this field is filled only after request is performed
     http_route = request.scope["route"].path if "route" in request.scope else request.scope["path"]
-    span.set_attribute(SpanAttributes.HTTP_ROUTE, http_route)
+    span.set_attribute(HTTP_ROUTE, http_route)
 
 
 def get_tracer():
