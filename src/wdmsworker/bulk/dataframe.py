@@ -334,12 +334,14 @@ def load_df(file_like_data, content_type: MimeType) -> pd.DataFrame:
         file_like_data = StringIO(file_like_data)
 
     if content_type == MimeTypes.PARQUET:
-        return pd.read_parquet(file_like_data)
+        # parquet payloads always arrive as bytes, so this is a BytesIO in practice
+        return pd.read_parquet(file_like_data)  # ty: ignore[invalid-argument-type]
     elif content_type == MimeTypes.JSON:
         df = pd.read_json(
             path_or_buf=file_like_data,
             orient="split",
-            dtype=False,  # Ensure float are not cast to integer if X.00
+            # Ensure float are not cast to integer if X.00. pandas accepts a bool here, the annotation does not.
+            dtype=False,  # ty: ignore[invalid-argument-type]
             convert_dates=False,  # pandas guesses ambiguous date formats and pandas 3 no longer converts strings
             convert_axes=False,
         ).replace("NaN", np.nan)
@@ -381,12 +383,14 @@ def dump_df(df: pd.DataFrame, content_type: MimeType, orient: JSONOrient | None 
         # so the truncation only affects the JSON response). We raise the default
         # to the pandas maximum of 15 so JSON responses preserve as much precision
         # as pandas' JSON writer allows.
-        return df.to_json(
+        json_str = df.to_json(
             orient=(orient or JSONOrient.Split).value,
             index=True,
             date_format="iso",
             double_precision=15,
         )
+        assert json_str is not None  # to_json only returns None when writing to a path
+        return json_str
 
     raise ValueError(f"unsupported content_type {content_type}")
 

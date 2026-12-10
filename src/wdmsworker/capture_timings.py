@@ -15,7 +15,7 @@
 from typing import Final
 from logging import INFO, DEBUG
 from functools import wraps, partial
-import asyncio
+import inspect
 from time import perf_counter, process_time
 from contextlib import contextmanager
 
@@ -38,7 +38,7 @@ def capture_timings(tag, handlers=None):
     handlers = handlers or default_capture_timing_handlers
 
     def decorate(target):
-        if asyncio.iscoroutinefunction(target):
+        if inspect.iscoroutinefunction(target):
 
             @wraps(target)
             async def async_inner(*args, **kwargs):
