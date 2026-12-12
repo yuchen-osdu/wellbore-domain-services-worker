@@ -15,6 +15,7 @@
 """Module dataframe manipulation functions"""
 
 import re
+import warnings
 from contextlib import suppress
 from typing import Iterable, Dict, List, Tuple, Optional, Set
 from io import BytesIO, StringIO
@@ -26,6 +27,7 @@ import pandas as pd
 import numpy as np
 import pyarrow.parquet as pq
 from pyarrow import Table
+from pandas.api.types import infer_dtype, is_bool_dtype, is_datetime64_any_dtype, is_numeric_dtype
 
 from ..model.json_orient import JSONOrient
 from ..model.mime_types import MimeType, MimeTypes
@@ -248,6 +250,83 @@ def sort_dataframe_column(df: pd.DataFrame) -> pd.DataFrame:
     return reorder_dataframe_columns(df, sorted_columns)
 
 
+# Same lower bound as pandas `read_json` uses for epoch values: one year after 1970 in seconds.
+_MIN_EPOCH_VALUE = 31_536_000
+_EPOCH_UNITS = ("s", "ms", "us", "ns")
+
+
+def is_date_column_label(label) -> bool:
+    """Return True for the column labels pandas `read_json` converts to dates by default (`keep_default_dates`)"""
+    if not isinstance(label, str):
+        return False
+    lower = label.lower()
+    return (
+        lower.endswith(("_at", "_time")) or lower in ("modified", "date", "datetime") or lower.startswith("timestamp")
+    )
+
+
+def _epoch_to_datetime(values: pd.Series) -> pd.Series | None:
+    if not (values.dropna() > _MIN_EPOCH_VALUE).all():
+        return None
+    for unit in _EPOCH_UNITS:
+        try:
+            # first unit that fits nanosecond timestamps wins, as pandas `read_json` does
+            return pd.to_datetime(values, unit=unit, errors="raise").dt.as_unit("ns")
+        except (ValueError, OverflowError, TypeError):
+            continue
+    return None
+
+
+def _iso8601_to_datetime(values: pd.Series) -> pd.Series | None:
+    with warnings.catch_warnings():
+        # pandas 2 warns, rather than raises, on mixed time zones and returns objects: these values stay strings
+        warnings.simplefilter("ignore")
+        try:
+            converted = pd.to_datetime(values, format="ISO8601", errors="raise")
+        except (ValueError, OverflowError, TypeError):
+            return None
+    if not is_datetime64_any_dtype(converted.dtype):
+        return None
+    try:
+        return converted.dt.as_unit("ns")
+    except (ValueError, OverflowError):
+        return None
+
+
+def _to_datetime_if_unambiguous(values: pd.Series) -> pd.Series | None:
+    present = values.dropna()
+    if present.empty or is_bool_dtype(values.dtype):
+        return None
+    if is_numeric_dtype(values.dtype):
+        return _epoch_to_datetime(values)
+    if infer_dtype(present, skipna=False) != "string":
+        return None
+    if present.str.fullmatch(r"[+-]?\d+").all():
+        try:
+            return _epoch_to_datetime(pd.to_numeric(values))
+        except (ValueError, OverflowError, TypeError):
+            return None
+    return _iso8601_to_datetime(values)
+
+
+def convert_json_date_columns(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Convert date-like columns of a dataframe loaded from JSON to datetime64[ns] when values are unambiguous dates.
+
+    Only columns with a default date-like label (see `is_date_column_label`) are considered. A column is converted when
+    all its non-null values are ISO 8601 strings, or epoch numbers (or integer strings) above one year after 1970 in
+    seconds, with the unit inferred as s, ms, us or ns. Any other values, such as `18/3/2022`, are kept as supplied.
+    Conversion is explicit so the result is the same with pandas 2 and pandas 3.
+    """
+    for position, label in enumerate(df.columns):
+        if not is_date_column_label(label):
+            continue
+        converted = _to_datetime_if_unambiguous(df.iloc[:, position])
+        if converted is not None:
+            df.isetitem(position, converted)
+    return df
+
+
 def load_df(file_like_data, content_type: MimeType) -> pd.DataFrame:
     if isinstance(file_like_data, bytes):
         file_like_data = BytesIO(file_like_data)
@@ -255,16 +334,18 @@ def load_df(file_like_data, content_type: MimeType) -> pd.DataFrame:
         file_like_data = StringIO(file_like_data)
 
     if content_type == MimeTypes.PARQUET:
-        return pd.read_parquet(file_like_data)
+        # parquet payloads always arrive as bytes, so this is a BytesIO in practice
+        return pd.read_parquet(file_like_data)  # ty: ignore[invalid-argument-type]
     elif content_type == MimeTypes.JSON:
-        return pd.read_json(
+        df = pd.read_json(
             path_or_buf=file_like_data,
             orient="split",
-            dtype=False,  # Ensure float are not cast to integer if X.00
-            convert_dates=True,  # Ensure date as string will be computed
-            keep_default_dates=True,  # Ensure columns with specified name will be computed as date.
+            # Ensure float are not cast to integer if X.00. pandas accepts a bool here, the annotation does not.
+            dtype=False,  # ty: ignore[invalid-argument-type]
+            convert_dates=False,  # pandas guesses ambiguous date formats and pandas 3 no longer converts strings
             convert_axes=False,
         ).replace("NaN", np.nan)
+        return convert_json_date_columns(df)
 
     raise ValueError(f"unsupported content_type {content_type}")
 
@@ -286,18 +367,30 @@ def dump_df(df: pd.DataFrame, content_type: MimeType, orient: JSONOrient | None 
             return to_parquet_v0(df)
 
     if content_type == MimeTypes.JSON:
+        # Do not fill NaN with the string "NaN" here. A null in the source data is
+        # meaningful information (e.g. "no measurement was recorded") and must
+        # round-trip back to the client as JSON null, not as the string "NaN".
+        # This matters in particular for legacy-data migration: a null attribute
+        # value is a fact to be preserved, not a placeholder to be substituted.
+        # Modern pandas already serialises np.nan as valid JSON null, so no
+        # substitution is required. The load path keeps .replace("NaN", np.nan)
+        # only for backward compatibility with blobs previously stored with the
+        # literal string "NaN".
+        #
         # pandas' ``to_json`` defaults ``double_precision`` to 10, which silently
         # truncates float64 values that carry more than 10 digits after the decimal
         # point (curve values are stored as float64 and stay bit-exact in Parquet,
         # so the truncation only affects the JSON response). We raise the default
         # to the pandas maximum of 15 so JSON responses preserve as much precision
         # as pandas' JSON writer allows.
-        return df.fillna("NaN").to_json(
+        json_str = df.to_json(
             orient=(orient or JSONOrient.Split).value,
             index=True,
             date_format="iso",
             double_precision=15,
         )
+        assert json_str is not None  # to_json only returns None when writing to a path
+        return json_str
 
     raise ValueError(f"unsupported content_type {content_type}")
 
