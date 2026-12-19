@@ -12,12 +12,112 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import datetime
+import uuid
+
 import pytest
 from io import BytesIO
 import pandas as pd
 import json
 
 from .generate_data import generate_df, assert_frame_equal
+
+
+@pytest.mark.parametrize("accept", ["application/json", "application/parquet"])
+def test_json_ingestion_preserves_date_curves(test_client, accept):
+    payload = {
+        "columns": ["MD", "GR", "Date"],
+        "index": [10, 11],
+        "data": [[10, 555, "18/3/2022"], [15, 9999, "06/11/2023"]],
+    }
+    response = test_client.post(
+        "/data/date_curve_record?reference=MD",
+        data=json.dumps(payload),
+        headers={"Content-Type": "application/json"},
+    )
+    assert response.status_code == 200
+    bulk_id = response.json()["bulkid"]
+
+    response = test_client.get(f"/data/date_curve_record/{bulk_id}", headers={"accept": accept})
+    assert response.status_code == 200
+    if accept == "application/json":
+        result = response.json()
+        date_column = result["columns"].index("Date")
+        assert result["index"] == payload["index"]
+        assert [row[date_column] for row in result["data"]] == ["18/3/2022", "06/11/2023"]
+    else:
+        frame = pd.read_parquet(BytesIO(response.content))
+        assert frame.index.tolist() == payload["index"]
+        assert frame["Date"].tolist() == ["18/3/2022", "06/11/2023"]
+
+
+def test_json_ingestion_with_iso_timestamp_reference(test_client):
+    payload = {
+        "columns": ["timestamp", "GR"],
+        "index": [0, 1],
+        "data": [["2023-11-06T12:34:56Z", 1.5], ["2023-11-06T12:35:56Z", 2.5]],
+    }
+    response = test_client.post(
+        "/data/timestamp_reference_record?reference=timestamp",
+        data=json.dumps(payload),
+        headers={"Content-Type": "application/json"},
+    )
+
+    assert response.status_code == 200, response.text
+    reference = response.json()["describe"]["reference"]
+    assert reference["name"] == "timestamp"
+    assert reference["dataType"] == "datetime64[ns, UTC]"
+    assert reference["monotonicity"] == "increasing"
+
+
+def test_json_ingestion_rejects_string_reference(test_client):
+    payload = {"columns": ["Date", "GR"], "index": [0, 1], "data": [["18/3/2022", 1.5], ["06/11/2023", 2.5]]}
+    response = test_client.post(
+        "/data/string_reference_record?reference=Date",
+        data=json.dumps(payload),
+        headers={"Content-Type": "application/json"},
+    )
+
+    assert response.status_code == 422
+    assert "The reference curve 'Date' should be numeric or datetime" in response.text
+
+
+@pytest.mark.parametrize(
+    "values, expected_status",
+    [(["2023-11-07T00:00:00Z", "2023-11-08T00:00:00Z"], 200), (["7/11/2023", "8/11/2023"], 422)],
+    ids=["iso", "ambiguous"],
+)
+def test_json_update_session_on_stored_datetime_curve(test_client, values, expected_status):
+    record_id, session_id = str(uuid.uuid4()), str(uuid.uuid4())
+    # datetime64[ns] with timezone is how pandas 2 stored ISO 8601 date-like curves sent as JSON
+    stored_df = pd.DataFrame(
+        {"timestamp": pd.to_datetime(["2023-11-05T00:00:00Z", "2023-11-06T00:00:00Z"]).as_unit("ns")}, index=[0, 1]
+    )
+    response = test_client.post(
+        f"/data/{record_id}", data=stored_df.to_parquet(), headers={"Content-Type": "application/parquet"}
+    )
+    assert response.status_code == 200, response.text
+    previous_bulk_id = response.json()["bulkid"]
+
+    chunk = {"columns": ["timestamp"], "index": [1, 2], "data": [[value] for value in values]}
+    response = test_client.post(
+        f"/data/{record_id}/session/{session_id}", data=json.dumps(chunk), headers={"Content-Type": "application/json"}
+    )
+    assert response.status_code == 200, response.text
+
+    response = test_client.patch(
+        f"/data/{record_id}/session/{session_id}", params={"completion": "update", "from_bulk": previous_bulk_id}
+    )
+
+    assert response.status_code == expected_status, response.text
+    if expected_status == 422:
+        assert "heterogeneous data type detected for columns: timestamp" in response.text
+        return
+    response = test_client.get(
+        f"/data/{record_id}/{response.json()['bulkid']}", headers={"accept": "application/parquet"}
+    )
+    result = pd.read_parquet(BytesIO(response.content))
+    assert result["timestamp"].tolist() == [pd.Timestamp(v) for v in ["2023-11-05T00:00:00Z", *values]]
 
 
 @pytest.mark.parametrize("ref_values", [list(range(3, 9)), [2.2, 1.0, -0.55]], ids=["increasing", "decreasing"])
@@ -310,11 +410,18 @@ def test_read_json_with_float_having_zero_decimal(test_client):
             "float-B": "float64",
             "bool-D": "bool",
             "date": "datetime64[ns]",
-            "modified": "datetime64[ns, pytz.FixedOffset(120)]",
-            "string-G": "object",
-        }
+            # "object" with pandas 2, "str" with pandas 3
+            "string-G": str(pd.Series(["x"]).dtype),
+        },
+        dtype=object,
     )
     # sort to get same order that _result_df dataframe.
     expected_dtypes.sort_index(inplace=True)
 
-    pd.testing.assert_series_equal(_result_df.dtypes, expected_dtypes)
+    pd.testing.assert_series_equal(_result_df.dtypes.drop("modified"), expected_dtypes)
+    assert _result_df["date"].tolist() == [pd.Timestamp("2022-01-01"), pd.Timestamp("2022-01-01T00:00:04.242")]
+    # the time zone label differs between pandas versions, so check the offset and instants
+    modified = _result_df["modified"]
+    assert isinstance(modified.dtype, pd.DatetimeTZDtype) and modified.dtype.unit == "ns"
+    assert modified.dt.tz.utcoffset(None) == datetime.timedelta(hours=2)
+    assert modified.tolist() == [pd.Timestamp("2022-01-01T08:08:08+02:00"), pd.Timestamp("2022-02-02T08:18:18+02:00")]

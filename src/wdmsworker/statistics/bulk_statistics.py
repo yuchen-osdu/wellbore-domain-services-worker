@@ -111,7 +111,8 @@ class BulkStatistics:
         computations_status = statistics_meta.meta.computation_status
         expire_date = statistics_meta.last_computation_date + self._duration_before_recompute
         if computations_status == BulkStatisticsStatus.Running or (
-            computations_status == BulkStatisticsStatus.Started and expire_date > datetime.utcnow()
+            computations_status == BulkStatisticsStatus.Started
+            and expire_date > datetime.now(timezone.utc).replace(tzinfo=None)
         ):
             raise ComputationRunningError(
                 "Statistics computation is already running for less than"
@@ -120,7 +121,7 @@ class BulkStatistics:
 
         statistics_meta.meta.computation_status = BulkStatisticsStatus.Started
         statistics_meta.computation_attempt += 1
-        statistics_meta.last_computation_date = datetime.utcnow()
+        statistics_meta.last_computation_date = datetime.now(timezone.utc).replace(tzinfo=None)
 
     async def _fetch_bulk_batch(self, catalog: BulkCatalog, columns: Tuple[str]) -> pd.DataFrame:
         """

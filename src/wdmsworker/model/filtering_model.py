@@ -32,8 +32,7 @@ class BulkValueFilterOperator(str, Enum):
     @classmethod
     def from_string(cls, value: str) -> "BulkValueFilterOperator":
         value = value.lower()
-        # ignore mypy check error due to https://github.com/python/mypy/issues/12682
-        op = next(filter(lambda e: e.value == value, cls), None)  # type: ignore
+        op = next(filter(lambda e: e.value == value, cls), None)
         if op:
             return op
         raise FilteringError("invalid operator: " + value)
@@ -135,7 +134,7 @@ class BulkFilters:
     def any_filter(self) -> bool:
         """means index or value filters, regardless columns selections"""
         return (
-            (self.value_filters and self.value_filters.has_filter())
+            bool(self.value_filters and self.value_filters.has_filter())
             or self.index_filters.offset is not None
             or self.index_filters.limit is not None
         )

@@ -12,6 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import datetime
+import re
 from functools import reduce
 from itertools import combinations, chain
 from typing import List, Dict, Set, Callable
@@ -19,6 +21,7 @@ from asyncio import create_task, wait, gather
 
 import pandas as pd
 import numpy as np
+from pandas.api.types import pandas_dtype
 
 from osdu.core.api.storage.blob_storage_base import BlobStorageBase
 
@@ -196,6 +199,31 @@ async def resolve_conflicts(
     return chunk_metas_without_conflict
 
 
+_PYTZ_FIXED_OFFSET_DTYPE = re.compile(r"^datetime64\[\w+, pytz\.FixedOffset\((-?\d+)\)\]$")
+
+
+def _dtype_kind(label: str) -> str:
+    """
+    Kind of a chunk dtype label, used to check that a column keeps a consistent type across chunks.
+    pandas 2 and pandas 3 label the same data differently: strings are "object" or "str", and a fixed
+    time zone offset is "pytz.FixedOffset(120)" or "UTC+02:00". Unknown labels are returned unchanged.
+    """
+    if label == "str":
+        return "O"
+    try:
+        return np.dtype(label).kind
+    except TypeError:
+        pass
+    fixed_offset = _PYTZ_FIXED_OFFSET_DTYPE.match(label)
+    if fixed_offset:
+        return f"M[{datetime.timezone(datetime.timedelta(minutes=int(fixed_offset[1])))}]"
+    try:
+        dtype = pandas_dtype(label)
+    except TypeError:
+        return label
+    return f"M[{dtype.tz}]" if isinstance(dtype, pd.DatetimeTZDtype) else label
+
+
 @capture_timings("find_conflicts")
 def find_conflicts(chunk_meta_list: List[ChunkMeta]) -> List[List[ChunkMeta]]:
     # the following algo is a bit awful and tedious but main goal is to favor non conflicting cases
@@ -230,7 +258,8 @@ def find_conflicts(chunk_meta_list: List[ChunkMeta]) -> List[List[ChunkMeta]]:
     # On columns that appears in several chunk, we check dtype are consistent across chunks
     # if inconsistent, for instance column `A` is type `int` in one chunk, but `str` on another, it raises, as it's an
     # unsolvable case
-    # Note that different type is allowed if it shares the same kind, `int`, `int32` and `int64` share the same kind
+    # Note that different type is allowed if it shares the same kind, `int`, `int32` and `int64` share the same kind,
+    # so do `object` and `str`, and datetimes of different units in the same time zone
     column_types: Dict[str, Set[str]] = {}
     for i_left_ch_meta in chunk_that_shared_columns:
         for column_label, column_type in chunk_meta_list[i_left_ch_meta].column_dtypes.items():
@@ -241,11 +270,7 @@ def find_conflicts(chunk_meta_list: List[ChunkMeta]) -> List[List[ChunkMeta]]:
         # refine as int, int32 and int64 remains valid
         mismatch_label_list = []
         for column_label, types in column_with_mismatched_type.items():
-            try:
-                kinds = {np.dtype(t).kind for t in types}
-                if len(kinds) > 1:
-                    mismatch_label_list.append(column_label)
-            except TypeError:
+            if len({_dtype_kind(t) for t in types}) > 1:
                 mismatch_label_list.append(column_label)
         if mismatch_label_list:
             raise BulkValidationError(f"heterogeneous data type detected for columns: {', '.join(mismatch_label_list)}")
