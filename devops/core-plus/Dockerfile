@@ -12,23 +12,31 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-FROM python:3.13-slim-bullseye
+FROM cgr.dev/chainguard/wolfi-base AS builder
 
-COPY pyproject.toml ./
-COPY README.md ./
-COPY LICENSE ./
-COPY ./src/wdmsworker ./src/wdmsworker
+RUN apk add --no-cache python-3.15 py3.15-pip python-3.15-dev build-base libffi-dev
+RUN python3 -m venv /opt/venv
 
+ENV PATH="/opt/venv/bin:$PATH"
 ENV PIP_EXTRA_INDEX_URL="https://community.opengroup.org/api/v4/projects/148/packages/pypi/simple https://community.opengroup.org/api/v4/projects/465/packages/pypi/simple"
-RUN pip install -v .[baremetal]
-RUN rm -rf ./src/wdmsworker
+WORKDIR /build
 
+COPY pyproject.toml README.md LICENSE ./
+COPY src/wdmsworker ./src/wdmsworker
+RUN pip install --no-cache-dir '.[baremetal]' \
+    && python -m pip uninstall -y pip
+
+FROM cgr.dev/chainguard/wolfi-base
+
+RUN apk add --no-cache python-3.15 tzdata \
+    && rm -rf /usr/lib/python3.15/ensurepip
+COPY --from=builder /opt/venv /opt/venv
+
+ENV LANG=C.UTF-8
+ENV PATH="/opt/venv/bin:$PATH"
+ENV PIP_EXTRA_INDEX_URL="https://community.opengroup.org/api/v4/projects/148/packages/pypi/simple https://community.opengroup.org/api/v4/projects/465/packages/pypi/simple"
 EXPOSE 8080
-WORKDIR ./
-
-# Make the container run as non-root user
-RUN addgroup --system appuser && adduser --system appuser && adduser appuser appuser
-
-USER appuser
+WORKDIR /
+USER nonroot
 
 CMD ["uvicorn", "wdmsworker.app:app", "--host", "0.0.0.0", "--port", "8080"]

@@ -47,5 +47,5 @@ steps:
 
 - bash: |
     source venv/bin/activate
-    mypy ./src
-  displayName: 'check static typing - mypy'
+    ty check src
+  displayName: 'check static typing - ty'

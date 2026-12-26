@@ -18,6 +18,8 @@ from functools import reduce
 from typing import List
 import re
 
+from pandas.api.types import is_string_dtype
+
 from ..model.filtering_model import BulkValueFilterOperator, BulkValueFilter, ValueFilters
 from .errors import FilteringError
 
@@ -38,7 +40,8 @@ def apply_bulk_filters(dataframe, filters: ValueFilters):
             new_value = ast.literal_eval(value)
         except (ValueError, SyntaxError):
             new_value = value
-        if dataframe[col_name].dtype == object:
+        # string columns are `object` with pandas 2 and `str` with pandas 3
+        if is_string_dtype(dataframe[col_name].dtype):
             if isinstance(new_value, tuple):
                 new_value = [str(v) for v in new_value]
             else:
