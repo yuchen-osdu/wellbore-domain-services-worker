@@ -61,7 +61,7 @@ def get_tenant(data_partition_id: str) -> Tenant:
     return Tenant(
         data_partition_id=data_partition_id,
         project_id=data_partition_info.gc_project_id,
-        credentials=credentials_from_env,
+        credentials=credentials_from_env,  # ty: ignore[invalid-argument-type]  # Tenant.credentials is `str = None` upstream
         bucket_name=data_partition_info.bucket,
     )
 

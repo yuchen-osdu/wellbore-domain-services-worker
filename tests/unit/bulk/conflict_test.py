@@ -13,6 +13,7 @@
 # limitations under the License.
 
 from io import BytesIO
+from typing import List
 
 import pandas as pd
 import pytest
@@ -174,6 +175,9 @@ async def test_resolve(
         pds.append(pd.read_parquet(BytesIO(content)))
 
     actual_df = pd.concat(pds)
+    # combine_first column ordering differs across pandas versions; persisted curves are naturally sorted.
+    assert set(expected_df.columns) == set(actual_df.columns)
+    expected_df = expected_df.reindex(columns=actual_df.columns)
 
     print(expected_df)
     print(actual_df)
@@ -218,9 +222,8 @@ def test_find_conflicts_detect_type_mismatch_perf():
         find_conflicts(ch)
 
 
-@pytest.mark.parametrize("type1,type2", [("int", "float"), ("int", "str"), ("float", "str"), ("int", "unknown")])
-def test_find_conflicts_type_mismatch(type1, type2):
-    ch = [
+def _two_chunks_with_column_types(type1, type2) -> List[ChunkMeta]:
+    return [
         ChunkMeta(
             filepath="0.c.meta",
             columns=["A"],
@@ -241,8 +244,37 @@ def test_find_conflicts_type_mismatch(type1, type2):
         ),
     ]
 
+
+@pytest.mark.parametrize(
+    "type1,type2",
+    [
+        ("int", "float"),
+        ("int", "str"),
+        ("float", "str"),
+        ("int", "unknown"),
+        ("str", "datetime64[ns, UTC]"),
+        ("datetime64[ns]", "datetime64[ns, UTC]"),
+        ("datetime64[ns, UTC]", "datetime64[ns, UTC+02:00]"),
+        ("datetime64[ns, pytz.FixedOffset(60)]", "datetime64[ns, UTC+02:00]"),
+    ],
+)
+def test_find_conflicts_type_mismatch(type1, type2):
     with pytest.raises(BulkValidationError):
-        find_conflicts(ch)
+        find_conflicts(_two_chunks_with_column_types(type1, type2))
+
+
+@pytest.mark.parametrize(
+    "type1,type2",
+    [
+        ("object", "str"),
+        ("datetime64[ns]", "datetime64[us]"),
+        ("datetime64[ns, UTC]", "datetime64[us, UTC]"),
+        ("datetime64[ns, pytz.FixedOffset(120)]", "datetime64[us, UTC+02:00]"),
+    ],
+    ids=["string", "naive-datetime-units", "utc-datetime-units", "pandas2-pandas3-fixed-offset"],
+)
+def test_find_conflicts_same_kind_across_pandas_versions(type1, type2):
+    assert not find_conflicts(_two_chunks_with_column_types(type1, type2))
 
 
 def test_find_conflicts_valid_type_mismatch():

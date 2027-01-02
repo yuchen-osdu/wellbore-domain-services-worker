@@ -23,13 +23,7 @@ variables:
   STORAGE_ACCOUNT_NAME: $STORAGE_ACCOUNT_NAME
   AZURE_SKIP_TEST: "true"
 
-  AWS_BUILD_SUBDIR: provider/os-wellbore-ddms-worker-aws/build-aws
-  AWS_EKS_DEPLOYMENT_NAME: os-wellbore-ddms-worker
-  AWS_SERVICE_NAMESPACE_SUFFIX: wellbore-ddms
-  AWS_SERVICE: wellbore-ddms-worker
-  AWS_DEPLOY_TARGET: TF
-
-  PYTHON_IMAGE: "python:3.13-slim"
+  PYTHON_IMAGE: "python:3.15-bookworm"
 
 include:
   - project: "osdu/platform/ci-cd-pipelines"
@@ -48,18 +42,15 @@ include:
 
   - local: "devops/core-plus/pipeline/override-stages.yml"
 
-  - project: "osdu/platform/ci-cd-pipelines"
-    file: "cloud-providers/aws-global.yml"
-
   - project: "osdu/platform/domain-data-mgmt-services/wellbore/lib/lib-registry"
     file: "registry-setup.yml"
 
 .default:
   script:
     # uv.lock (resolved from pyproject.toml) is the source of truth. Install the
-    # locked dev + aws environment and activate it for the job's commands.
+    # locked dev environment and activate it for the job's commands.
     - python -m pip install --upgrade pip "uv==0.11.19"
-    - uv sync --locked --extra dev --extra aws
+    - uv sync --locked --extra dev
     - . .venv/bin/activate
 
 stages:
@@ -86,11 +77,16 @@ linters-check:
     - !reference [.default, script]
     - ruff check ./src
     - ruff format --check .
-    - mypy ./src
+    # Write a GitLab Code Quality report, and print readable diagnostics + fail the job if there are any.
+    - ty check src --output-format gitlab > gl-code-quality-ty.json || { ty check src --output-format concise; exit 1; }
+  artifacts:
+    when: always
+    reports:
+      codequality: gl-code-quality-ty.json
 
 verify-uv-lock-and-requirements:
   # Use a full image (not -slim) because this job needs `git` for the drift check.
-  image: python:3.13-bookworm
+  image: python:3.15-bookworm
   tags: ["osdu-small"]
   stage: linting
   script:
@@ -158,6 +154,24 @@ deploylib:
     - if: "$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH"
       when: on_success
 
+deploylib-snapshot:
+  extends: deploylib
+  allow_failure: false
+  script:
+    - python3 -m pip install "uv==0.11.19"
+    - SNAPSHOT_BASE_VERSION=$(uv version --bump patch --dry-run --short --frozen)
+    - uv version --frozen "${SNAPSHOT_BASE_VERSION}.dev${CI_PIPELINE_IID}+${CI_COMMIT_SHORT_SHA}"
+    - uv version --short > snapshot-version.txt
+    - !reference [deploylib, script]
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^trusted-/ && $CI_COMMIT_BRANCH != $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE != "merge_request_event"'
+      when: on_success
+  artifacts:
+    paths:
+      - dist/
+      - snapshot-version.txt
+    expire_in: 1 week
+
 trigger-trusted-tests:
   image: $CI_REGISTRY/osdu/platform/trusted-mr-container
   before_script:
@@ -168,13 +182,5 @@ trusted-merge-branch-verification:
   before_script:
     - echo "overriding before script"
 
-aws-containerize:
-  needs: []
-  allow_failure: true
-
-aws-update-tf:
-  allow_failure: true
-
 gc-helm-charts-gitlab:
   allow_failure: true
-

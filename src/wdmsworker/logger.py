@@ -35,7 +35,7 @@ class RequestContextAdapter(logging.LoggerAdapter):
     """Enrich logger with request context by appending attributes after message logged"""
 
     def process(self, msg, kwargs):
-        if my_context := self.extra.get("request_context", None):
+        if self.extra and (my_context := self.extra.get("request_context", None)):
             return "%s | %s" % (msg, my_context), kwargs
         return msg, kwargs
 

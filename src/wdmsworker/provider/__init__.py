@@ -14,27 +14,19 @@ def initialize_for_provider(provider: str, app: FastAPI) -> ModuleType:
     if provider == "az":
         from . import azure
 
-        provider_module = azure  # type: ignore
-    elif provider == "aws":
-        from . import aws
-
-        provider_module = aws  # type: ignore
-    elif provider == "ibm":
-        from . import ibm
-
-        provider_module = ibm  # type: ignore
+        provider_module = azure
     elif provider == "gc":
         from . import gc
 
-        provider_module = gc  # type: ignore
+        provider_module = gc
     elif provider == "baremetal":
         from . import baremetal
 
-        provider_module = baremetal  # type: ignore
+        provider_module = baremetal
     elif provider == "local":
         from . import local
 
-        provider_module = local  # type: ignore
+        provider_module = local
     else:
         raise ModuleNotFoundError(f"provider {provider} not supported")
 

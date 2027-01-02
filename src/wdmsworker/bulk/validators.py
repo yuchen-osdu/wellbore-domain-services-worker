@@ -17,6 +17,7 @@ from dataclasses import dataclass
 import re
 
 import pandas as pd
+from pandas.api.types import is_datetime64_any_dtype
 from pandas.core.dtypes.common import is_any_real_numeric_dtype
 
 from . import errors as exc
@@ -102,6 +103,11 @@ def validate_reference(df: pd.DataFrame, reference_curve: str | None) -> Validat
         return ValidationSuccess
 
     reference = df[reference_curve]
+    if not is_any_real_numeric_dtype(reference.dtype) and not is_datetime64_any_dtype(reference.dtype):
+        return ValidationResult(
+            False, f"The reference curve '{reference_curve}' should be numeric or datetime, got '{reference.dtype}'."
+        )
+
     if reference.hasnans:
         return ValidationResult(False, f"The reference curve '{reference_curve}' should not contains missing values.")
 
@@ -121,7 +127,7 @@ def validate_column_index_reference(df: pd.DataFrame, reference_curve: str | Non
     Validate dataframe:
         - columns must not contain reserved names
         - index must be unique, numerical or date time types
-        - if reference's curve in `df`, must not contain NaN, be unique and monotonic
+        - if reference's curve in `df`, must be numeric or datetime, not contain NaN, be unique and monotonic
     raise in case of invalid
     :param df: dataframe to validate
     :param reference_curve:
@@ -145,7 +151,7 @@ def validate_df(df: pd.DataFrame, reference_curve: str | None):
         - number of columns
         - columns must not contain reserved names
         - index must be unique, numerical or date time types
-        - if reference curve in `df`, must not contained NaN, be unique and monotonic
+        - if reference curve in `df`, must be numeric or datetime, not contain NaN, be unique and monotonic
     raise in case of invalid
     :param df:
     :param reference_curve:
